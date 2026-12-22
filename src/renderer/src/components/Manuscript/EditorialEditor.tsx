@@ -31,7 +31,8 @@ import {
   StickyNote,
   Underline as UnderlineIcon,
   Undo2,
-  Wand2
+  Wand2,
+  X
 } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
 import { getTranslations } from '../../i18n'
@@ -487,19 +488,32 @@ export const EditorialEditor: React.FC = () => {
               </button>
 
               <button
-                onClick={() => setShowNotes((v) => !v)}
+                onClick={() => {
+                  setShowNotes((v) => {
+                    const next = !v
+                    if (next) setShowSnapshots(false)
+                    return next
+                  })
+                }}
                 className="px-2.5 py-1 rounded-md text-xs border flex items-center gap-1 cursor-pointer"
                 style={{
                   borderColor: 'var(--border)',
                   backgroundColor: showNotes ? 'var(--accent-soft)' : 'transparent',
                   color: showNotes ? 'var(--accent)' : 'var(--text-secondary)'
                 }}
+                title={t.manuscript.chapterNotes}
               >
                 <StickyNote className="w-3.5 h-3.5" />
               </button>
 
               <button
-                onClick={() => setShowSnapshots((v) => !v)}
+                onClick={() => {
+                  setShowSnapshots((v) => {
+                    const next = !v
+                    if (next) setShowNotes(false)
+                    return next
+                  })
+                }}
                 className="px-2.5 py-1 rounded-md text-xs border flex items-center gap-1.5 cursor-pointer"
                 style={{
                   borderColor: 'var(--border)',
@@ -563,27 +577,6 @@ export const EditorialEditor: React.FC = () => {
               <EditorContent editor={editor} className="milibro-editor" />
             </div>
           </div>
-
-          {showNotes && (
-            <div
-              className="max-w-3xl mx-auto mt-4 rounded-xl border p-4"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border)' }}
-            >
-              <div className="text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                {t.manuscript.chapterNotes}
-              </div>
-              <textarea
-                value={notes}
-                onChange={(e) => {
-                  setNotes(e.target.value)
-                  scheduleMetaSave(title, e.target.value)
-                }}
-                rows={3}
-                placeholder={t.manuscript.chapterNotesPlaceholder}
-                className="w-full text-sm bg-transparent outline-none resize-none"
-              />
-            </div>
-          )}
         </div>
 
         {/* Footer Word Count Bar */}
@@ -610,6 +603,31 @@ export const EditorialEditor: React.FC = () => {
           )}
         </footer>
       </div>
+
+      {showNotes && (
+        <aside
+          className="w-80 shrink-0 border-l flex flex-col h-full"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border)' }}
+        >
+          <div className="p-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border)' }}>
+            <span className="text-sm font-semibold">{t.manuscript.chapterNotes}</span>
+            <button onClick={() => setShowNotes(false)} className="p-1 rounded hover:opacity-75 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex-1 p-3 flex flex-col">
+            <textarea
+              value={notes}
+              onChange={(e) => {
+                setNotes(e.target.value)
+                scheduleMetaSave(title, e.target.value)
+              }}
+              placeholder={t.manuscript.chapterNotesPlaceholder}
+              className="w-full flex-1 text-sm leading-relaxed bg-transparent outline-none resize-none"
+            />
+          </div>
+        </aside>
+      )}
 
       {showSnapshots && (
         <SnapshotsDrawer
