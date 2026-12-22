@@ -26,14 +26,33 @@ import {
   Minus,
   Quote,
   Redo2,
+  Sparkles,
+  SpellCheck,
   StickyNote,
   Underline as UnderlineIcon,
-  Undo2
+  Undo2,
+  Wand2
 } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
 import { getTranslations } from '../../i18n'
 import { SnapshotsDrawer } from './SnapshotsDrawer'
-import type { EditorFont } from '@shared/types'
+import {
+  AutocompleteExtension,
+  clearGhostSuggestion,
+  setGhostSuggestion
+} from './AutocompleteExtension'
+import {
+  SpellcheckExtension,
+  extractDocumentWords,
+  setMisspelledWords
+} from './SpellcheckExtension'
+import { AutocompleteSettingsModal } from './AutocompleteSettingsModal'
+import {
+  buildLocalDictionary,
+  extractWordPrefix,
+  getLocalSuggestions
+} from '@shared/autocompleteEngine'
+import type { AutocompleteSuggestion, EditorFont } from '@shared/types'
 
 export const EditorialEditor: React.FC = () => {
   const {
@@ -41,11 +60,14 @@ export const EditorialEditor: React.FC = () => {
     activeBook,
     chapters,
     activeChapterId,
+    characters,
+    locations,
     focusMode,
     saveChapter,
     setSaveStatus,
     setEditorFont,
-    setEditorFontSize
+    setEditorFontSize,
+    setSpellcheckEnabled
   } = useAppStore()
   const t = getTranslations(config.locale)
 
@@ -58,10 +80,42 @@ export const EditorialEditor: React.FC = () => {
   const [notes, setNotes] = useState(activeChapter?.notes ?? '')
   const [showSnapshots, setShowSnapshots] = useState(false)
   const [showNotes, setShowNotes] = useState(false)
+  const [showAutocompleteModal, setShowAutocompleteModal] = useState(false)
+  const [aiLoading, setAiLoading] = useState(false)
+  const [popup, setPopup] = useState<{
+    items: AutocompleteSuggestion[]
+    selectedIndex: number
+    top: number
+    left: number
+    pos: number
+  } | null>(null)
+  const [spellPopover, setSpellPopover] = useState<{
+    word: string
+    from: number
+    to: number
+    suggestions: string[]
+    top: number
+    left: number
+  } | null>(null)
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const aiTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const spellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const latestChapterRef = useRef(activeChapter)
   latestChapterRef.current = activeChapter
+
+  const localDictionary = useMemo(
+    () => buildLocalDictionary(chapters, characters, locations, config.locale),
+    [chapters, characters, locations, config.locale]
+  )
+  const dictionaryRef = useRef(localDictionary)
+  dictionaryRef.current = localDictionary
+  const configRef = useRef(config)
+  configRef.current = config
+  const popupRef = useRef(popup)
+  popupRef.current = popup
+  const activeBookRef = useRef(activeBook)
+  activeBookRef.current = activeBook
 
   const editor = useEditor({
     extensions: [
@@ -76,8 +130,60 @@ export const EditorialEditor: React.FC = () => {
       Link.configure({ openOnClick: false }),
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
       CharacterCount,
-      Placeholder.configure({ placeholder: t.manuscript.editorPlaceholder })
+      Placeholder.configure({ placeholder: t.manuscript.editorPlaceholder }),
+      AutocompleteExtension,
+      SpellcheckExtension
     ],
+    editorProps: {
+      attributes: {
+        spellcheck: 'false'
+      },
+      handleKeyDown: (_view, event) => {
+        const currentPopup = popupRef.current
+        if (currentPopup && currentPopup.items.length > 0) {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault()
+            const nextIdx = (currentPopup.selectedIndex + 1) % currentPopup.items.length
+            setPopup({ ...currentPopup, selectedIndex: nextIdx })
+            if (editorRef.current) {
+              setGhostSuggestion(editorRef.current, currentPopup.items[nextIdx].suffix, currentPopup.pos)
+            }
+            return true
+          }
+          if (event.key === 'ArrowUp') {
+            event.preventDefault()
+            const prevIdx =
+              (currentPopup.selectedIndex - 1 + currentPopup.items.length) % currentPopup.items.length
+            setPopup({ ...currentPopup, selectedIndex: prevIdx })
+            if (editorRef.current) {
+              setGhostSuggestion(editorRef.current, currentPopup.items[prevIdx].suffix, currentPopup.pos)
+            }
+            return true
+          }
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            const chosen = currentPopup.items[currentPopup.selectedIndex]
+            if (chosen && editorRef.current) {
+              editorRef.current.chain().focus().insertContent(chosen.suffix).run()
+            }
+            setPopup(null)
+            return true
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            setPopup(null)
+            if (editorRef.current) clearGhostSuggestion(editorRef.current)
+            return true
+          }
+        }
+        if (event.ctrlKey && event.code === 'Space') {
+          event.preventDefault()
+          triggerAiCompletionRef.current()
+          return true
+        }
+        return false
+      }
+    },
     content: activeChapter?.contentHtml ?? '<p></p>',
     onUpdate: ({ editor: ed }) => {
       const ch = latestChapterRef.current
@@ -95,8 +201,110 @@ export const EditorialEditor: React.FC = () => {
           contentJson: json
         })
       }, 700)
+
+      // Autocomplete evaluation
+      if (aiTimerRef.current) clearTimeout(aiTimerRef.current)
+      const cfg = configRef.current
+      if (cfg.autocompleteEnabled === false || !ed.state.selection.empty) {
+        setPopup(null)
+        return
+      }
+      const { from, $from } = ed.state.selection
+      const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc')
+      const prefix = extractWordPrefix(textBefore)
+
+      if (prefix.length >= 2) {
+        const items = getLocalSuggestions(prefix, dictionaryRef.current, 6)
+        if (items.length > 0) {
+          const coords = ed.view.coordsAtPos(from)
+          setPopup({
+            items,
+            selectedIndex: 0,
+            top: coords.bottom + 6,
+            left: coords.left,
+            pos: from
+          })
+          setGhostSuggestion(ed, items[0].suffix, from)
+          return
+        }
+      }
+
+      setPopup(null)
+      if (
+        cfg.aiAutocomplete &&
+        cfg.aiAutocomplete.provider !== 'none' &&
+        cfg.aiAutocomplete.autoTriggerOnPause &&
+        textBefore.trim().length >= 25
+      ) {
+        aiTimerRef.current = setTimeout(() => {
+          triggerAiCompletionRef.current()
+        }, 1200)
+      }
+
+      // Debounced Hunspell spellcheck
+      if (spellTimerRef.current) clearTimeout(spellTimerRef.current)
+      spellTimerRef.current = setTimeout(() => {
+        runSpellcheckRef.current()
+      }, 350)
     }
   })
+
+  const editorRef = useRef(editor)
+  editorRef.current = editor
+
+  const runSpellcheck = async () => {
+    const ed = editorRef.current
+    const cfg = configRef.current
+    if (!ed) return
+    if (cfg.spellcheckEnabled === false) {
+      setMisspelledWords(ed, [])
+      return
+    }
+    const words = extractDocumentWords(ed)
+    if (words.length === 0) {
+      setMisspelledWords(ed, [])
+      return
+    }
+    const misspelled = await window.milibro.spellcheck.checkWords(words, cfg.locale)
+    if (editorRef.current) {
+      setMisspelledWords(editorRef.current, misspelled)
+    }
+  }
+  const runSpellcheckRef = useRef(runSpellcheck)
+  runSpellcheckRef.current = runSpellcheck
+
+  const triggerAiCompletion = async () => {
+    const ed = editorRef.current
+    const book = activeBookRef.current
+    const cfg = configRef.current
+    if (!ed || !book || !cfg.aiAutocomplete || cfg.aiAutocomplete.provider === 'none') return
+    if (!ed.state.selection.empty) return
+
+    const { from } = ed.state.selection
+    const contextBefore = ed.state.doc.textBetween(Math.max(0, from - 1200), from, '\n')
+    if (!contextBefore.trim()) return
+
+    setAiLoading(true)
+    try {
+      const res = await window.milibro.ai.complete({
+        contextBefore,
+        bookTitle: book.title,
+        language: book.language || cfg.locale
+      })
+      if (res.suggestion && editorRef.current && editorRef.current.state.selection.from === from) {
+        setGhostSuggestion(editorRef.current, res.suggestion, from)
+      }
+    } finally {
+      setAiLoading(false)
+    }
+  }
+  const triggerAiCompletionRef = useRef(triggerAiCompletion)
+  triggerAiCompletionRef.current = triggerAiCompletion
+
+  useEffect(() => {
+    if (!editor) return
+    runSpellcheck()
+  }, [config.spellcheckEnabled, config.locale, activeChapter?.id, characters, locations, editor])
 
   const titleRef = useRef(title)
   titleRef.current = title
@@ -230,6 +438,50 @@ export const EditorialEditor: React.FC = () => {
               </select>
 
               <button
+                onClick={() => setSpellcheckEnabled(config.spellcheckEnabled === false)}
+                className="px-2 py-1 rounded-md text-xs border flex items-center gap-1 cursor-pointer"
+                style={{
+                  borderColor: 'var(--border)',
+                  backgroundColor: config.spellcheckEnabled !== false ? 'var(--accent-soft)' : 'transparent',
+                  color: config.spellcheckEnabled !== false ? 'var(--accent)' : 'var(--text-secondary)'
+                }}
+                title={t.manuscript.editorTools.spellcheck}
+              >
+                <SpellCheck className="w-3.5 h-3.5" />
+              </button>
+
+              {config.aiAutocomplete && config.aiAutocomplete.provider !== 'none' && (
+                <button
+                  onClick={() => triggerAiCompletion()}
+                  disabled={aiLoading}
+                  className="px-2.5 py-1 rounded-md text-xs border flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  style={{
+                    borderColor: 'var(--border)',
+                    color: 'var(--accent)'
+                  }}
+                  title={t.manuscript.editorTools.aiComplete}
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span className="hidden xl:inline">
+                    {aiLoading ? t.manuscript.editorTools.aiThinking : 'IA'}
+                  </span>
+                </button>
+              )}
+
+              <button
+                onClick={() => setShowAutocompleteModal(true)}
+                className="px-2 py-1 rounded-md text-xs border flex items-center gap-1 cursor-pointer"
+                style={{
+                  borderColor: 'var(--border)',
+                  backgroundColor: config.autocompleteEnabled !== false ? 'var(--accent-soft)' : 'transparent',
+                  color: config.autocompleteEnabled !== false ? 'var(--accent)' : 'var(--text-secondary)'
+                }}
+                title={t.manuscript.editorTools.autocomplete}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+              </button>
+
+              <button
                 onClick={() => setShowNotes((v) => !v)}
                 className="px-2.5 py-1 rounded-md text-xs border flex items-center gap-1 cursor-pointer"
                 style={{
@@ -280,7 +532,31 @@ export const EditorialEditor: React.FC = () => {
               style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
             />
 
-            <EditorContent editor={editor} className="milibro-editor" />
+            <div
+              onClick={async (e) => {
+                const target = (e.target as HTMLElement)?.closest('.milibro-misspelled') as HTMLElement | null
+                if (!target) {
+                  setSpellPopover(null)
+                  return
+                }
+                const word = target.getAttribute('data-misspelled')
+                const from = Number(target.getAttribute('data-from'))
+                const to = Number(target.getAttribute('data-to'))
+                if (!word || Number.isNaN(from) || Number.isNaN(to)) return
+                const rect = target.getBoundingClientRect()
+                const suggestions = await window.milibro.spellcheck.suggest(word, config.locale)
+                setSpellPopover({
+                  word,
+                  from,
+                  to,
+                  suggestions,
+                  top: rect.bottom + 6,
+                  left: rect.left
+                })
+              }}
+            >
+              <EditorContent editor={editor} className="milibro-editor" />
+            </div>
           </div>
 
           {showNotes && (
@@ -324,6 +600,129 @@ export const EditorialEditor: React.FC = () => {
           chapter={activeChapter}
           onClose={() => setShowSnapshots(false)}
         />
+      )}
+
+      {showAutocompleteModal && (
+        <AutocompleteSettingsModal onClose={() => setShowAutocompleteModal(false)} />
+      )}
+
+      {/* Floating Local Autocomplete Popup */}
+      {popup && popup.items.length > 0 && (
+        <div
+          className="fixed z-40 w-64 rounded-xl border shadow-xl overflow-hidden text-xs"
+          style={{
+            top: Math.min(popup.top, window.innerHeight - 210),
+            left: Math.min(popup.left, window.innerWidth - 270),
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border)'
+          }}
+        >
+          <div className="p-1 space-y-0.5">
+            {popup.items.map((item, idx) => {
+              const active = idx === popup.selectedIndex
+              return (
+                <button
+                  key={`${item.category}-${item.text}`}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    editor.chain().focus().insertContent(item.suffix).run()
+                    setPopup(null)
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-left cursor-pointer"
+                  style={{
+                    backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
+                    color: active ? 'var(--accent)' : 'var(--text-primary)'
+                  }}
+                >
+                  <span className="font-medium truncate">{item.text}</span>
+                  <span className="text-[10px] shrink-0" style={{ color: 'var(--text-muted)' }}>
+                    {t.manuscript.editorTools.categories[item.category]}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+          <div
+            className="px-2.5 py-1 border-t text-[10px]"
+            style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+          >
+            {t.manuscript.editorTools.tabHint} · ↑↓ · Esc
+          </div>
+        </div>
+      )}
+
+      {/* Floating Spellcheck Correction Popover */}
+      {spellPopover && (
+        <div
+          className="fixed z-50 w-56 rounded-xl border shadow-xl overflow-hidden text-xs"
+          style={{
+            top: Math.min(spellPopover.top, window.innerHeight - 230),
+            left: Math.min(spellPopover.left, window.innerWidth - 240),
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border)'
+          }}
+        >
+          <div
+            className="px-3 py-1.5 border-b font-semibold flex items-center justify-between"
+            style={{ borderColor: 'var(--border)', color: 'var(--danger)' }}
+          >
+            <span className="truncate">{spellPopover.word}</span>
+            <button
+              type="button"
+              onClick={() => setSpellPopover(null)}
+              className="text-[10px] opacity-70 hover:opacity-100 cursor-pointer"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="p-1 space-y-0.5 max-h-44 overflow-y-auto">
+            {spellPopover.suggestions.length === 0 ? (
+              <div className="px-2.5 py-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {config.locale === 'en' ? 'No suggestions' : 'Sin sugerencias'}
+              </div>
+            ) : (
+              spellPopover.suggestions.map((sug) => (
+                <button
+                  key={sug}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    editor
+                      .chain()
+                      .focus()
+                      .insertContentAt({ from: spellPopover.from, to: spellPopover.to }, sug)
+                      .run()
+                    setSpellPopover(null)
+                    setTimeout(() => runSpellcheck(), 50)
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left font-medium hover:opacity-85 cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  {sug}
+                </button>
+              ))
+            )}
+          </div>
+
+          <div className="p-1 border-t" style={{ borderColor: 'var(--border)' }}>
+            <button
+              type="button"
+              onMouseDown={async (e) => {
+                e.preventDefault()
+                await window.milibro.spellcheck.addWord(spellPopover.word)
+                setSpellPopover(null)
+                runSpellcheck()
+              }}
+              className="w-full px-2.5 py-1.5 rounded-lg text-left text-[11px] hover:opacity-80 cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              + {config.locale === 'en' ? 'Add to dictionary' : 'Añadir al diccionario'}
+            </button>
+          </div>
+        </div>
       )}
     </div>
   )

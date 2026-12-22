@@ -22,7 +22,7 @@ body,
 .milibro-editor .ProseMirror {
   outline: none;
   min-height: 60vh;
-  line-height: 1.78;
+  line-height: 1.5;
   color: var(--text-primary);
 }
 
@@ -55,7 +55,7 @@ body,
 }
 
 .milibro-editor .ProseMirror p {
-  margin: 0 0 0.95em;
+  margin: 0;
 }
 
 .milibro-editor .ProseMirror blockquote {
@@ -104,6 +104,21 @@ body,
   color: inherit;
   padding: 0.05em 0.2em;
   border-radius: 0.2em;
+}
+
+.milibro-ghost-text {
+  color: var(--text-muted);
+  opacity: 0.55;
+  pointer-events: none;
+  user-select: none;
+  font-style: normal;
+}
+
+.milibro-misspelled {
+  text-decoration: underline wavy #dc2626;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 /* Custom subtle scrollbars */

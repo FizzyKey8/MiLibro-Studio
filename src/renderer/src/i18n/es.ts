@@ -77,7 +77,34 @@ export const es = {
     fontSans: 'Sans moderna',
     fontMono: 'Monoespaciada',
     chapterNotes: 'Notas del capítulo',
-    chapterNotesPlaceholder: 'Anotaciones privadas sobre esta escena o capítulo...'
+    chapterNotesPlaceholder: 'Anotaciones privadas sobre esta escena o capítulo...',
+    editorTools: {
+      spellcheck: 'Ortografía (ES/EN)',
+      autocomplete: 'Autocompletado / IA',
+      aiComplete: 'Completar frase (Ctrl+Espacio)',
+      aiThinking: 'Pensando...',
+      settingsTitle: 'Ortografía y Autocompletado',
+      enableSpellcheck: 'Resaltar faltas de ortografía en vivo (clic derecho para corregir)',
+      enableAutocomplete: 'Autocompletado local (personajes, lugares y vocabulario)',
+      aiProvider: 'IA opcional para frases largas',
+      providers: {
+        none: 'Desactivado (solo motor local)',
+        ollama: 'Ollama (IA local en tu PC)',
+        openai: 'OpenAI / API compatible (LM Studio, Groq...)',
+        gemini: 'Google Gemini API'
+      },
+      baseUrl: 'URL base del servidor',
+      model: 'Modelo',
+      apiKey: 'Clave API',
+      autoTrigger: 'Sugerir continuación automáticamente tras pausa',
+      tabHint: 'Tab para aceptar',
+      categories: {
+        character: 'Personaje',
+        location: 'Lugar',
+        manuscript: 'Manuscrito',
+        vocab: 'Vocabulario'
+      }
+    }
   },
   snapshots: {
     title: 'Historial de versiones',

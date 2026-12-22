@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from 'electron'
 import path from 'path'
 import fs from 'fs/promises'
 import { pathToFileURL } from 'url'
@@ -8,6 +8,8 @@ import { buildBookHtmlDocument } from './services/templates'
 import { exportToEpub } from './services/exporters/epub'
 import { exportToPdf } from './services/exporters/pdf'
 import { exportToDocx, exportToHtml, exportToMarkdown } from './services/exporters/other'
+import { requestAiCompletion } from './services/aiAutocomplete'
+import { SpellcheckService } from './services/spellcheck'
 import type {
   AppConfig,
   BookMetadata,
@@ -17,6 +19,7 @@ import type {
   CreateBookInput,
   CreateChapterInput,
   ExportOptions,
+  Locale,
   LocationCard,
   PlotCard
 } from '@shared/types'
@@ -34,6 +37,7 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null
 let storage: StorageService
+let spellcheckService: SpellcheckService
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -46,8 +50,22 @@ function createWindow(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      spellcheck: false
     }
+  })
+
+  // Right-click context menu for standard edit actions
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    if (!mainWindow || !params.isEditable) return
+    const menu = Menu.buildFromTemplate([
+      { role: 'cut' },
+      { role: 'copy' },
+      { role: 'paste' },
+      { type: 'separator' },
+      { role: 'selectAll' }
+    ])
+    menu.popup({ window: mainWindow })
   })
 
   if (process.env['ELECTRON_RENDERER_URL']) {
@@ -299,12 +317,50 @@ function registerIpcHandlers(): void {
   ipcMain.handle('export:showInFolder', (_e, filePath: string) => {
     shell.showItemInFolder(filePath)
   })
+
+  // Spellcheck & AI Autocomplete
+  ipcMain.handle('spellcheck:setEnabled', (_e, enabled: boolean) => {
+    mainWindow?.webContents.session.setSpellCheckerEnabled(enabled)
+  })
+
+  ipcMain.handle('spellcheck:addWords', (_e, words: string[]) => {
+    spellcheckService.addSessionWords(words)
+  })
+
+  ipcMain.handle('spellcheck:checkWords', (_e, words: string[], locale: Locale) => {
+    return spellcheckService.checkWords(words, locale)
+  })
+
+  ipcMain.handle('spellcheck:suggest', (_e, word: string, locale: Locale) => {
+    return spellcheckService.suggest(word, locale)
+  })
+
+  ipcMain.handle('spellcheck:addWord', async (_e, word: string) => {
+    const clean = word.trim()
+    if (!clean) return
+    spellcheckService.addCustomWord(clean)
+    const cfg = await storage.getConfig()
+    const current = cfg.customDictionary ?? []
+    if (!current.includes(clean)) {
+      await storage.updateConfig({ customDictionary: [...current, clean] })
+    }
+  })
+
+  ipcMain.handle(
+    'ai:complete',
+    async (_e, payload: { contextBefore: string; bookTitle: string; language: string }) => {
+      const cfg = await storage.getConfig()
+      return requestAiCompletion(cfg.aiAutocomplete, payload)
+    }
+  )
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const userDataDir = app.getPath('userData')
   const defaultLibrary = path.join(app.getPath('documents'), 'MiLibro Library')
   storage = new StorageService(userDataDir, defaultLibrary)
+  const initialConfig = await storage.getConfig()
+  spellcheckService = new SpellcheckService(initialConfig.customDictionary ?? [])
 
   protocol.handle('milibro-asset', async (request) => {
     try {

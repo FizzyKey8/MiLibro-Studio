@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { analyzeManuscript as runManuscriptAnalysis } from '@shared/characterAnalyzer'
 import type {
+  AiAutocompleteConfig,
   AppConfig,
   BookMetadata,
   BookSummary,
@@ -19,6 +20,20 @@ import type {
   SuggestedRelationship,
   UiTheme
 } from '@shared/types'
+
+function syncSpellcheckWords(characters: Character[], locations: LocationCard[]): void {
+  const words: string[] = []
+  for (const c of characters) {
+    if (c.name) words.push(c.name)
+    if (c.alias) words.push(c.alias)
+  }
+  for (const l of locations) {
+    if (l.name) words.push(l.name)
+  }
+  if (words.length > 0) {
+    window.milibro.spellcheck.addWords(words).catch(() => {})
+  }
+}
 
 const ROLE_COLORS: Record<CharacterRole, string> = {
   protagonist: '#0f766e',
@@ -56,6 +71,9 @@ interface AppState {
   setEditorFont: (editorFont: EditorFont) => Promise<void>
   setEditorFontSize: (editorFontSize: number) => Promise<void>
   setAutoAnalyzeCharacters: (enabled: boolean) => Promise<void>
+  setSpellcheckEnabled: (enabled: boolean) => Promise<void>
+  setAutocompleteEnabled: (enabled: boolean) => Promise<void>
+  setAiAutocompleteConfig: (aiConfig: AiAutocompleteConfig) => Promise<void>
   setActiveTab: (tab: StudioTab) => void
   setFocusMode: (focus: boolean) => void
   setSaveStatus: (status: SaveStatus) => void
@@ -103,7 +121,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     uiTheme: 'light',
     editorFont: 'serif',
     editorFontSize: 18,
-    autoAnalyzeCharacters: true
+    autoAnalyzeCharacters: true,
+    spellcheckEnabled: true,
+    autocompleteEnabled: true,
+    aiAutocomplete: {
+      provider: 'none',
+      baseUrl: 'http://localhost:11434',
+      model: 'llama3.2',
+      apiKey: '',
+      autoTriggerOnPause: false
+    }
   },
   books: [],
   loadingBooks: true,
@@ -123,6 +150,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   init: async () => {
     const config = await window.milibro.config.get()
     document.documentElement.setAttribute('data-theme', config.uiTheme)
+    window.milibro.spellcheck.setEnabled(config.spellcheckEnabled !== false).catch(() => {})
     const books = await window.milibro.books.list()
     set({ config, books, loadingBooks: false })
   },
@@ -154,6 +182,22 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (enabled && get().activeBook) {
       get().analyzeManuscript()
     }
+  },
+
+  setSpellcheckEnabled: async (enabled) => {
+    const config = await window.milibro.config.update({ spellcheckEnabled: enabled })
+    await window.milibro.spellcheck.setEnabled(enabled)
+    set({ config })
+  },
+
+  setAutocompleteEnabled: async (enabled) => {
+    const config = await window.milibro.config.update({ autocompleteEnabled: enabled })
+    set({ config })
+  },
+
+  setAiAutocompleteConfig: async (aiAutocomplete) => {
+    const config = await window.milibro.config.update({ aiAutocomplete })
+    set({ config })
   },
 
   setActiveTab: (activeTab) => set({ activeTab }),
@@ -197,6 +241,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get().config.autoAnalyzeCharacters !== false) {
       get().analyzeManuscript()
     }
+    syncSpellcheckWords(characters, locations)
   },
 
   closeBook: async () => {
@@ -340,11 +385,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     const saved = await window.milibro.characters.save(activeBook.id, character)
     set((state) => {
       const exists = state.characters.some((c) => c.id === saved.id)
-      return {
-        characters: exists
-          ? state.characters.map((c) => (c.id === saved.id ? saved : c))
-          : [...state.characters, saved]
-      }
+      const nextChars = exists
+        ? state.characters.map((c) => (c.id === saved.id ? saved : c))
+        : [...state.characters, saved]
+      syncSpellcheckWords(nextChars, state.locations)
+      return { characters: nextChars }
     })
     return saved
   },
@@ -507,11 +552,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     const saved = await window.milibro.planning.saveLocation(activeBook.id, card)
     set((state) => {
       const exists = state.locations.some((l) => l.id === saved.id)
-      return {
-        locations: exists
-          ? state.locations.map((l) => (l.id === saved.id ? saved : l))
-          : [...state.locations, saved]
-      }
+      const nextLocs = exists
+        ? state.locations.map((l) => (l.id === saved.id ? saved : l))
+        : [...state.locations, saved]
+      syncSpellcheckWords(state.characters, nextLocs)
+      return { locations: nextLocs }
     })
   },
 

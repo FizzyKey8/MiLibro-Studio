@@ -8,6 +8,7 @@ import type {
   CreateBookInput,
   CreateChapterInput,
   ExportOptions,
+  Locale,
   LocationCard,
   MiLibroApi,
   PlotCard
@@ -65,6 +66,17 @@ const api: MiLibroApi = {
     previewHtml: (bookId: string, options: ExportOptions) => ipcRenderer.invoke('export:previewHtml', bookId, options),
     book: (bookId: string, options: ExportOptions) => ipcRenderer.invoke('export:book', bookId, options),
     showInFolder: (filePath: string) => ipcRenderer.invoke('export:showInFolder', filePath)
+  },
+  spellcheck: {
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke('spellcheck:setEnabled', enabled),
+    addWords: (words: string[]) => ipcRenderer.invoke('spellcheck:addWords', words),
+    checkWords: (words: string[], locale: Locale) => ipcRenderer.invoke('spellcheck:checkWords', words, locale),
+    suggest: (word: string, locale: Locale) => ipcRenderer.invoke('spellcheck:suggest', word, locale),
+    addWord: (word: string) => ipcRenderer.invoke('spellcheck:addWord', word)
+  },
+  ai: {
+    complete: (payload: { contextBefore: string; bookTitle: string; language: string }) =>
+      ipcRenderer.invoke('ai:complete', payload)
   }
 }
 

@@ -123,6 +123,24 @@ export interface ExportOptions {
   includeBackMatter: boolean
 }
 
+export type AiProvider = 'none' | 'ollama' | 'openai' | 'gemini'
+
+export interface AiAutocompleteConfig {
+  provider: AiProvider
+  baseUrl: string
+  model: string
+  apiKey: string
+  autoTriggerOnPause: boolean
+}
+
+export type AutocompleteCategory = 'character' | 'location' | 'manuscript' | 'vocab'
+
+export interface AutocompleteSuggestion {
+  text: string
+  suffix: string
+  category: AutocompleteCategory
+}
+
 export interface AppConfig {
   libraryPath: string
   locale: Locale
@@ -130,6 +148,10 @@ export interface AppConfig {
   editorFont: EditorFont
   editorFontSize: number
   autoAnalyzeCharacters?: boolean
+  spellcheckEnabled?: boolean
+  autocompleteEnabled?: boolean
+  aiAutocomplete?: AiAutocompleteConfig
+  customDictionary?: string[]
 }
 
 export interface CreateBookInput {
@@ -217,6 +239,20 @@ export interface MiLibroApi {
     previewHtml: (bookId: string, options: ExportOptions) => Promise<string>
     book: (bookId: string, options: ExportOptions) => Promise<ExportResult>
     showInFolder: (filePath: string) => Promise<void>
+  }
+  spellcheck: {
+    setEnabled: (enabled: boolean) => Promise<void>
+    addWords: (words: string[]) => Promise<void>
+    checkWords: (words: string[], locale: Locale) => Promise<string[]>
+    suggest: (word: string, locale: Locale) => Promise<string[]>
+    addWord: (word: string) => Promise<void>
+  }
+  ai: {
+    complete: (payload: {
+      contextBefore: string
+      bookTitle: string
+      language: string
+    }) => Promise<{ suggestion: string; error?: string }>
   }
 }
 

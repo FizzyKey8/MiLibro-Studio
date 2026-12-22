@@ -77,7 +77,34 @@ export const en = {
     fontSans: 'Modern Sans',
     fontMono: 'Monospace',
     chapterNotes: 'Chapter Notes',
-    chapterNotesPlaceholder: 'Private notes about this scene or chapter...'
+    chapterNotesPlaceholder: 'Private notes about this scene or chapter...',
+    editorTools: {
+      spellcheck: 'Spellcheck (ES/EN)',
+      autocomplete: 'Autocomplete / AI',
+      aiComplete: 'Complete sentence (Ctrl+Space)',
+      aiThinking: 'Thinking...',
+      settingsTitle: 'Spellcheck & Autocomplete',
+      enableSpellcheck: 'Highlight spelling errors live (right-click to fix)',
+      enableAutocomplete: 'Local autocomplete (characters, locations & vocabulary)',
+      aiProvider: 'Optional AI for long sentences',
+      providers: {
+        none: 'Disabled (local engine only)',
+        ollama: 'Ollama (Local AI on your PC)',
+        openai: 'OpenAI / Compatible API (LM Studio, Groq...)',
+        gemini: 'Google Gemini API'
+      },
+      baseUrl: 'Server Base URL',
+      model: 'Model',
+      apiKey: 'API Key',
+      autoTrigger: 'Auto-suggest continuation on pause',
+      tabHint: 'Tab to accept',
+      categories: {
+        character: 'Character',
+        location: 'Location',
+        manuscript: 'Manuscript',
+        vocab: 'Vocabulary'
+      }
+    }
   },
   snapshots: {
     title: 'Version History',
