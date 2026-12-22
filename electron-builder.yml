@@ -1,0 +1,23 @@
+appId: com.milibro.studio
+productName: MiLibro Studio
+directories:
+  buildResources: build
+  output: dist
+files:
+  - "out/**/*"
+  - "package.json"
+mac:
+  category: public.app-category.productivity
+  target:
+    - dmg
+    - zip
+win:
+  target:
+    - nsis
+    - portable
+linux:
+  category: Office
+  target:
+    - AppImage
+    - deb
+npmRebuild: false
