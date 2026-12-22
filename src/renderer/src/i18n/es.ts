@@ -138,6 +138,20 @@ export const es = {
         mentor: 'Mentor',
         custom: 'Personalizado'
       }
+    },
+    suggestions: {
+      analyzeBtn: 'Analizar manuscrito',
+      autoAnalyze: 'Auto-analizar al guardar',
+      panelTitle: 'Sugerencias detectadas en el manuscrito',
+      acceptAll: 'Aceptar todas',
+      accept: 'Aceptar',
+      dismiss: 'Descartar',
+      addRelation: 'Añadir al diagrama',
+      charactersHeading: 'Personajes detectados',
+      relationshipsHeading: 'Relaciones detectadas',
+      mentions: 'menciones',
+      empty: 'No hay nuevas sugerencias por ahora. Sigue escribiendo o añade más capítulos y vuelve a analizar.',
+      reanalyze: 'Volver a analizar'
     }
   },
   planning: {

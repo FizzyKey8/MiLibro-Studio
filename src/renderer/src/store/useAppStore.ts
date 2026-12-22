@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { analyzeManuscript as runManuscriptAnalysis } from '@shared/characterAnalyzer'
 import type {
   AppConfig,
   BookMetadata,
@@ -7,13 +8,26 @@ import type {
   ChapterSection,
   Character,
   CharacterGraphData,
+  CharacterRole,
   CreateBookInput,
   EditorFont,
   Locale,
   LocationCard,
+  ManuscriptAnalysisResult,
   PlotCard,
+  SuggestedCharacter,
+  SuggestedRelationship,
   UiTheme
 } from '@shared/types'
+
+const ROLE_COLORS: Record<CharacterRole, string> = {
+  protagonist: '#0f766e',
+  antagonist: '#dc2626',
+  supporting: '#2563eb',
+  minor: '#6b7280'
+}
+
+let analyzeTimer: ReturnType<typeof setTimeout> | null = null
 
 export type StudioTab = 'manuscript' | 'characters' | 'planning' | 'goals' | 'export'
 export type SaveStatus = 'saved' | 'saving' | 'dirty'
@@ -33,12 +47,15 @@ interface AppState {
   characterGraph: CharacterGraphData
   locations: LocationCard[]
   plotCards: PlotCard[]
+  analysisResult: ManuscriptAnalysisResult | null
+  dismissedRelationshipKeys: string[]
 
   init: () => Promise<void>
   setLocale: (locale: Locale) => Promise<void>
   setTheme: (uiTheme: UiTheme) => Promise<void>
   setEditorFont: (editorFont: EditorFont) => Promise<void>
   setEditorFontSize: (editorFontSize: number) => Promise<void>
+  setAutoAnalyzeCharacters: (enabled: boolean) => Promise<void>
   setActiveTab: (tab: StudioTab) => void
   setFocusMode: (focus: boolean) => void
   setSaveStatus: (status: SaveStatus) => void
@@ -66,6 +83,13 @@ interface AppState {
   deleteCharacter: (characterId: string) => Promise<void>
   saveCharacterGraph: (graph: CharacterGraphData) => Promise<void>
 
+  analyzeManuscript: () => ManuscriptAnalysisResult | null
+  acceptSuggestedCharacter: (suggestion: SuggestedCharacter) => Promise<Character | null>
+  dismissSuggestedCharacter: (name: string) => Promise<void>
+  acceptSuggestedRelationship: (suggestion: SuggestedRelationship) => Promise<void>
+  dismissSuggestedRelationship: (key: string) => void
+  acceptAllSuggestions: () => Promise<void>
+
   saveLocation: (card: LocationCard) => Promise<void>
   deleteLocation: (id: string) => Promise<void>
   savePlotCard: (card: PlotCard) => Promise<void>
@@ -78,7 +102,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     locale: 'es',
     uiTheme: 'light',
     editorFont: 'serif',
-    editorFontSize: 18
+    editorFontSize: 18,
+    autoAnalyzeCharacters: true
   },
   books: [],
   loadingBooks: true,
@@ -92,6 +117,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   characterGraph: { positions: {}, relationships: [] },
   locations: [],
   plotCards: [],
+  analysisResult: null,
+  dismissedRelationshipKeys: [],
 
   init: async () => {
     const config = await window.milibro.config.get()
@@ -119,6 +146,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   setEditorFontSize: async (editorFontSize) => {
     const config = await window.milibro.config.update({ editorFontSize })
     set({ config })
+  },
+
+  setAutoAnalyzeCharacters: async (enabled) => {
+    const config = await window.milibro.config.update({ autoAnalyzeCharacters: enabled })
+    set({ config })
+    if (enabled && get().activeBook) {
+      get().analyzeManuscript()
+    }
   },
 
   setActiveTab: (activeTab) => set({ activeTab }),
@@ -155,16 +190,24 @@ export const useAppStore = create<AppState>((set, get) => ({
       characters,
       characterGraph,
       locations,
-      plotCards
+      plotCards,
+      analysisResult: null,
+      dismissedRelationshipKeys: []
     })
+    if (get().config.autoAnalyzeCharacters !== false) {
+      get().analyzeManuscript()
+    }
   },
 
   closeBook: async () => {
+    if (analyzeTimer) clearTimeout(analyzeTimer)
     set({
       activeBook: null,
       chapters: [],
       activeChapterId: null,
-      focusMode: false
+      focusMode: false,
+      analysisResult: null,
+      dismissedRelationshipKeys: []
     })
     await get().refreshBooks()
   },
@@ -242,6 +285,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       chapters: state.chapters.map((c) => (c.id === saved.id ? saved : c)),
       saveStatus: 'saved'
     }))
+    if (get().config.autoAnalyzeCharacters !== false) {
+      if (analyzeTimer) clearTimeout(analyzeTimer)
+      analyzeTimer = setTimeout(() => {
+        get().analyzeManuscript()
+      }, 900)
+    }
   },
 
   deleteChapter: async (chapterId) => {
@@ -316,6 +365,140 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!activeBook) return
     const saved = await window.milibro.characters.saveGraph(activeBook.id, graph)
     set({ characterGraph: saved })
+  },
+
+  analyzeManuscript: () => {
+    const { activeBook, chapters, characters, characterGraph, config, dismissedRelationshipKeys } = get()
+    if (!activeBook) return null
+    const raw = runManuscriptAnalysis(
+      chapters,
+      characters,
+      characterGraph,
+      activeBook.ignoredCharacterNames ?? [],
+      config.locale
+    )
+    const dismissedSet = new Set(dismissedRelationshipKeys)
+    const result: ManuscriptAnalysisResult = {
+      suggestedCharacters: raw.suggestedCharacters,
+      suggestedRelationships: raw.suggestedRelationships.filter((r) => !dismissedSet.has(r.key))
+    }
+    set({ analysisResult: result })
+    return result
+  },
+
+  acceptSuggestedCharacter: async (suggestion) => {
+    const { activeBook, saveCharacter } = get()
+    if (!activeBook) return null
+    const notePrefix = get().config.locale === 'en' ? 'Detected in manuscript: ' : 'Detectado en el manuscrito: '
+    const created = await saveCharacter({
+      id: '',
+      name: suggestion.name,
+      alias: '',
+      role: suggestion.suggestedRole,
+      age: '',
+      appearance: '',
+      personality: '',
+      biography: '',
+      arc: '',
+      notes: suggestion.sampleContext ? `${notePrefix}"${suggestion.sampleContext}"` : '',
+      tags: ['auto'],
+      color: ROLE_COLORS[suggestion.suggestedRole] ?? ROLE_COLORS.supporting,
+      updatedAt: new Date().toISOString()
+    })
+    get().analyzeManuscript()
+    return created
+  },
+
+  dismissSuggestedCharacter: async (name) => {
+    const { activeBook, updateActiveBook } = get()
+    if (!activeBook) return
+    const current = activeBook.ignoredCharacterNames ?? []
+    if (!current.some((n) => n.toLowerCase() === name.toLowerCase())) {
+      await updateActiveBook({ ignoredCharacterNames: [...current, name] })
+    }
+    get().analyzeManuscript()
+  },
+
+  acceptSuggestedRelationship: async (suggestion) => {
+    const { activeBook, characterGraph, saveCharacterGraph, saveCharacter } = get()
+    if (!activeBook) return
+
+    const ensureCharacterId = async (name: string, knownId?: string): Promise<string> => {
+      if (knownId) return knownId
+      const existing = get().characters.find((c) => c.name.toLowerCase() === name.toLowerCase())
+      if (existing) return existing.id
+      const created = await saveCharacter({
+        id: '',
+        name,
+        alias: '',
+        role: 'supporting',
+        age: '',
+        appearance: '',
+        personality: '',
+        biography: '',
+        arc: '',
+        notes: '',
+        tags: ['auto'],
+        color: ROLE_COLORS.supporting,
+        updatedAt: new Date().toISOString()
+      })
+      return created.id
+    }
+
+    const sourceId = await ensureCharacterId(suggestion.sourceName, suggestion.sourceId)
+    const targetId = await ensureCharacterId(suggestion.targetName, suggestion.targetId)
+    if (sourceId === targetId) return
+
+    const alreadyExists = characterGraph.relationships.some(
+      (r) =>
+        (r.sourceId === sourceId && r.targetId === targetId) ||
+        (r.sourceId === targetId && r.targetId === sourceId)
+    )
+    if (!alreadyExists) {
+      await saveCharacterGraph({
+        ...characterGraph,
+        relationships: [
+          ...characterGraph.relationships,
+          {
+            id: `rel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            sourceId,
+            targetId,
+            type: suggestion.type,
+            label: suggestion.label,
+            bidirectional: true,
+            notes: suggestion.evidence
+          }
+        ]
+      })
+    }
+    get().analyzeManuscript()
+  },
+
+  dismissSuggestedRelationship: (key) => {
+    set((state) => ({
+      dismissedRelationshipKeys: [...state.dismissedRelationshipKeys, key],
+      analysisResult: state.analysisResult
+        ? {
+            ...state.analysisResult,
+            suggestedRelationships: state.analysisResult.suggestedRelationships.filter((r) => r.key !== key)
+          }
+        : null
+    }))
+  },
+
+  acceptAllSuggestions: async () => {
+    const result = get().analysisResult ?? get().analyzeManuscript()
+    if (!result) return
+
+    for (const ch of result.suggestedCharacters) {
+      await get().acceptSuggestedCharacter(ch)
+    }
+    // Re-read latest relationship suggestions after characters are created
+    const updated = get().analyzeManuscript()
+    if (!updated) return
+    for (const rel of updated.suggestedRelationships) {
+      await get().acceptSuggestedRelationship(rel)
+    }
   },
 
   saveLocation: async (card) => {

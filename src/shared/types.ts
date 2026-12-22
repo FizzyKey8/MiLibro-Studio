@@ -20,6 +20,7 @@ export interface BookMetadata {
   dailyWordGoal: number
   chapterOrder: string[]
   dailyStats: Record<string, number>
+  ignoredCharacterNames?: string[]
 }
 
 export interface BookSummary extends BookMetadata {
@@ -128,6 +129,7 @@ export interface AppConfig {
   uiTheme: UiTheme
   editorFont: EditorFont
   editorFontSize: number
+  autoAnalyzeCharacters?: boolean
 }
 
 export interface CreateBookInput {
@@ -216,4 +218,30 @@ export interface MiLibroApi {
     book: (bookId: string, options: ExportOptions) => Promise<ExportResult>
     showInFolder: (filePath: string) => Promise<void>
   }
+}
+
+export interface SuggestedCharacter {
+  name: string
+  count: number
+  chapters: Array<{ id: string; title: string }>
+  suggestedRole: CharacterRole
+  sampleContext: string
+  score: number
+}
+
+export interface SuggestedRelationship {
+  key: string
+  sourceName: string
+  targetName: string
+  sourceId?: string
+  targetId?: string
+  type: RelationshipType
+  label: string
+  evidence: string
+  occurrences: number
+}
+
+export interface ManuscriptAnalysisResult {
+  suggestedCharacters: SuggestedCharacter[]
+  suggestedRelationships: SuggestedRelationship[]
 }

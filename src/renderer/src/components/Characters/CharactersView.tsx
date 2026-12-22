@@ -1,9 +1,10 @@
 import React, { useState } from 'react'
-import { Network, Plus, Search, UserSquare2 } from 'lucide-react'
+import { Network, Plus, Search, Sparkles, UserSquare2 } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
 import { getTranslations } from '../../i18n'
 import { CharacterProfileEditor } from './CharacterProfileEditor'
 import { RelationshipDiagram } from './RelationshipDiagram'
+import { SuggestionsPanel } from './SuggestionsPanel'
 import type { Character, CharacterRole } from '@shared/types'
 
 const ROLE_COLORS: Record<CharacterRole, string> = {
@@ -14,13 +15,25 @@ const ROLE_COLORS: Record<CharacterRole, string> = {
 }
 
 export const CharactersView: React.FC = () => {
-  const { config, characters, saveCharacter } = useAppStore()
+  const {
+    config,
+    characters,
+    analysisResult,
+    saveCharacter,
+    analyzeManuscript,
+    setAutoAnalyzeCharacters
+  } = useAppStore()
   const t = getTranslations(config.locale)
 
   const [subTab, setSubTab] = useState<'profiles' | 'diagram'>('profiles')
   const [selectedId, setSelectedId] = useState<string | null>(characters[0]?.id ?? null)
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<CharacterRole | 'all'>('all')
+  const [showSuggestions, setShowSuggestions] = useState(false)
+
+  const suggestionCount = analysisResult
+    ? analysisResult.suggestedCharacters.length + analysisResult.suggestedRelationships.length
+    : 0
 
   const filtered = characters.filter((c) => {
     const matchesSearch =
@@ -116,6 +129,42 @@ export const CharactersView: React.FC = () => {
             </>
           )}
 
+          <label
+            className="hidden lg:flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-lg border cursor-pointer select-none"
+            style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+          >
+            <input
+              type="checkbox"
+              checked={config.autoAnalyzeCharacters !== false}
+              onChange={(e) => setAutoAnalyzeCharacters(e.target.checked)}
+            />
+            <span>{t.characters.suggestions.autoAnalyze}</span>
+          </label>
+
+          <button
+            onClick={() => {
+              analyzeManuscript()
+              setShowSuggestions(true)
+            }}
+            className="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:opacity-85 transition"
+            style={{
+              borderColor: suggestionCount > 0 ? 'var(--accent)' : 'var(--border)',
+              backgroundColor: suggestionCount > 0 ? 'var(--accent-soft)' : 'var(--bg-app)',
+              color: suggestionCount > 0 ? 'var(--accent)' : 'var(--text-primary)'
+            }}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{t.characters.suggestions.analyzeBtn}</span>
+            {suggestionCount > 0 && (
+              <span
+                className="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none text-white"
+                style={{ backgroundColor: 'var(--accent)' }}
+              >
+                {suggestionCount}
+              </span>
+            )}
+          </button>
+
           <button
             onClick={handleCreateCharacter}
             className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer hover:opacity-90"
@@ -143,6 +192,8 @@ export const CharactersView: React.FC = () => {
           }}
         />
       )}
+
+      {showSuggestions && <SuggestionsPanel onClose={() => setShowSuggestions(false)} />}
     </div>
   )
 }

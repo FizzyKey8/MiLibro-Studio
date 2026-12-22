@@ -138,6 +138,20 @@ export const en = {
         mentor: 'Mentor',
         custom: 'Custom'
       }
+    },
+    suggestions: {
+      analyzeBtn: 'Analyze Manuscript',
+      autoAnalyze: 'Auto-analyze on save',
+      panelTitle: 'Detected Suggestions in Manuscript',
+      acceptAll: 'Accept All',
+      accept: 'Accept',
+      dismiss: 'Dismiss',
+      addRelation: 'Add to Diagram',
+      charactersHeading: 'Detected Characters',
+      relationshipsHeading: 'Detected Relationships',
+      mentions: 'mentions',
+      empty: 'No new suggestions right now. Keep writing or add more chapters and re-analyze.',
+      reanalyze: 'Re-analyze'
     }
   },
   planning: {

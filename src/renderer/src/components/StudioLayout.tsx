@@ -29,6 +29,7 @@ export const StudioLayout: React.FC = () => {
     activeTab,
     focusMode,
     saveStatus,
+    analysisResult,
     setActiveTab,
     setFocusMode,
     setTheme,
@@ -85,6 +86,10 @@ export const StudioLayout: React.FC = () => {
           <nav className="flex items-center gap-1">
             {navItems.map((item) => {
               const active = activeTab === item.id
+              const suggestionCount =
+                item.id === 'characters' && analysisResult
+                  ? analysisResult.suggestedCharacters.length + analysisResult.suggestedRelationships.length
+                  : 0
               return (
                 <button
                   key={item.id}
@@ -97,6 +102,14 @@ export const StudioLayout: React.FC = () => {
                 >
                   {item.icon}
                   <span>{item.label}</span>
+                  {suggestionCount > 0 && (
+                    <span
+                      className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none text-white"
+                      style={{ backgroundColor: 'var(--accent)' }}
+                    >
+                      {suggestionCount}
+                    </span>
+                  )}
                 </button>
               )
             })}
