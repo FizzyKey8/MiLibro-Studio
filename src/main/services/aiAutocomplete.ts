@@ -72,7 +72,15 @@ export async function requestAiCompletion(
     } else if (config.provider === 'gemini') {
       const key = config.apiKey.trim()
       if (!key) return { suggestion: '', error: 'Missing Gemini API key' }
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`
+      const effectiveModel = model === 'gemini-2.5-flash' ? 'gemini-3.5-flash-lite' : model
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(effectiveModel)}:generateContent?key=${encodeURIComponent(key)}`
+      const generationConfig: Record<string, unknown> = {
+        maxOutputTokens: 160,
+        temperature: 0.7
+      }
+      if (effectiveModel.includes('2.5')) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 }
+      }
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -80,14 +88,18 @@ export async function requestAiCompletion(
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: 'user', parts: [{ text: context }] }],
-          generationConfig: { maxOutputTokens: 90, temperature: 0.7 }
+          generationConfig
         })
       })
-      if (!res.ok) throw new Error(`Gemini API HTTP ${res.status}`)
       const data = (await res.json()) as {
+        error?: { message?: string }
         candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
       }
-      rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
+      if (!res.ok) {
+        throw new Error(data.error?.message || `Gemini API HTTP ${res.status}`)
+      }
+      const parts = data.candidates?.[0]?.content?.parts ?? []
+      rawText = parts.map((p) => p.text ?? '').join('')
     }
 
     let cleaned = rawText.replace(/^["'«“]+|["'»”]+$/g, '').replace(/\r?\n+/g, ' ').trim()

@@ -82,6 +82,7 @@ export const EditorialEditor: React.FC = () => {
   const [showNotes, setShowNotes] = useState(false)
   const [showAutocompleteModal, setShowAutocompleteModal] = useState(false)
   const [aiLoading, setAiLoading] = useState(false)
+  const [aiError, setAiError] = useState<string | null>(null)
   const [popup, setPopup] = useState<{
     items: AutocompleteSuggestion[]
     selectedIndex: number
@@ -176,7 +177,7 @@ export const EditorialEditor: React.FC = () => {
             return true
           }
         }
-        if (event.ctrlKey && event.code === 'Space') {
+        if ((event.ctrlKey && event.code === 'Space') || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j')) {
           event.preventDefault()
           triggerAiCompletionRef.current()
           return true
@@ -234,7 +235,7 @@ export const EditorialEditor: React.FC = () => {
         cfg.aiAutocomplete &&
         cfg.aiAutocomplete.provider !== 'none' &&
         cfg.aiAutocomplete.autoTriggerOnPause &&
-        textBefore.trim().length >= 25
+        textBefore.trim().length >= 12
       ) {
         aiTimerRef.current = setTimeout(() => {
           triggerAiCompletionRef.current()
@@ -285,13 +286,17 @@ export const EditorialEditor: React.FC = () => {
     if (!contextBefore.trim()) return
 
     setAiLoading(true)
+    setAiError(null)
     try {
       const res = await window.milibro.ai.complete({
         contextBefore,
         bookTitle: book.title,
         language: book.language || cfg.locale
       })
-      if (res.suggestion && editorRef.current && editorRef.current.state.selection.from === from) {
+      if (res.error) {
+        setAiError(res.error)
+      } else if (res.suggestion && editorRef.current && editorRef.current.state.selection.from === from) {
+        editorRef.current.commands.focus()
         setGhostSuggestion(editorRef.current, res.suggestion, from)
       }
     } finally {
@@ -589,9 +594,20 @@ export const EditorialEditor: React.FC = () => {
           <span>
             {words.toLocaleString()} {t.common.words} · {chars.toLocaleString()} {t.common.characters}
           </span>
-          <span>
-            ~{readingMins} {t.manuscript.readingTime}
-          </span>
+          {aiError ? (
+            <button
+              type="button"
+              onClick={() => setAiError(null)}
+              className="text-red-500 truncate max-w-md cursor-pointer"
+              title={aiError}
+            >
+              IA: {aiError} ✕
+            </button>
+          ) : (
+            <span>
+              ~{readingMins} {t.manuscript.readingTime}
+            </span>
+          )}
         </footer>
       </div>
 

@@ -12,7 +12,7 @@ const PROVIDER_DEFAULTS: Record<AiProvider, { baseUrl: string; model: string }> 
   none: { baseUrl: '', model: '' },
   ollama: { baseUrl: 'http://localhost:11434', model: 'llama3.2' },
   openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-  gemini: { baseUrl: 'https://generativelanguage.googleapis.com', model: 'gemini-2.5-flash' }
+  gemini: { baseUrl: 'https://generativelanguage.googleapis.com', model: 'gemini-3.5-flash-lite' }
 }
 
 export const AutocompleteSettingsModal: React.FC<Props> = ({ onClose }) => {
@@ -24,24 +24,61 @@ export const AutocompleteSettingsModal: React.FC<Props> = ({ onClose }) => {
   } = useAppStore()
   const t = getTranslations(config.locale)
 
-  const [ai, setAi] = useState<AiAutocompleteConfig>(
-    config.aiAutocomplete ?? {
+  const [ai, setAi] = useState<AiAutocompleteConfig>(() => {
+    const saved = config.aiAutocomplete ?? {
       provider: 'none',
       baseUrl: 'http://localhost:11434',
       model: 'llama3.2',
       apiKey: '',
       autoTriggerOnPause: false
     }
-  )
+    if (saved.provider === 'gemini' && saved.model === 'gemini-2.5-flash') {
+      return { ...saved, model: 'gemini-3.5-flash-lite' }
+    }
+    return saved
+  })
+
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null)
 
   const handleProviderChange = (provider: AiProvider) => {
     const preset = PROVIDER_DEFAULTS[provider]
+    setTestResult(null)
     setAi({
       ...ai,
       provider,
       baseUrl: preset.baseUrl || ai.baseUrl,
-      model: preset.model || ai.model
+      model: preset.model || ai.model,
+      autoTriggerOnPause: provider !== 'none'
     })
+  }
+
+  const handleTest = async () => {
+    setTesting(true)
+    setTestResult(null)
+    try {
+      await setAiAutocompleteConfig(ai)
+      const res = await window.milibro.ai.complete({
+        contextBefore:
+          config.locale === 'en'
+            ? 'Elena opened the old wooden door and looked into the dark hallway.'
+            : 'Elena abrió la vieja puerta de madera y miró hacia el pasillo oscuro.',
+        bookTitle: 'Test',
+        language: config.locale
+      })
+      if (res.error) {
+        setTestResult({ ok: false, text: res.error })
+      } else if (res.suggestion) {
+        setTestResult({ ok: true, text: res.suggestion })
+      } else {
+        setTestResult({
+          ok: false,
+          text: config.locale === 'en' ? 'Empty response from model' : 'El modelo devolvió una respuesta vacía'
+        })
+      }
+    } finally {
+      setTesting(false)
+    }
   }
 
   const handleSave = async (e: React.FormEvent) => {
@@ -151,6 +188,35 @@ export const AutocompleteSettingsModal: React.FC<Props> = ({ onClose }) => {
                 />
                 <span>{t.manuscript.editorTools.autoTrigger}</span>
               </label>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleTest}
+                  disabled={testing}
+                  className="px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer disabled:opacity-50"
+                  style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}
+                >
+                  {testing
+                    ? t.manuscript.editorTools.aiThinking
+                    : config.locale === 'en'
+                      ? 'Test connection'
+                      : 'Probar conexión'}
+                </button>
+              </div>
+
+              {testResult && (
+                <div
+                  className="p-2.5 rounded-lg border text-[11px]"
+                  style={{
+                    borderColor: testResult.ok ? 'var(--accent)' : 'var(--danger)',
+                    color: testResult.ok ? 'var(--accent)' : 'var(--danger)',
+                    backgroundColor: 'var(--bg-app)'
+                  }}
+                >
+                  {testResult.ok ? `✓ ${testResult.text}` : `✕ ${testResult.text}`}
+                </div>
+              )}
             </>
           )}
         </div>
