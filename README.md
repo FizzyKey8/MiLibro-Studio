@@ -1,6 +1,6 @@
 # MiLibro Studio
 
-**MiLibro Studio** es una aplicación de escritorio multiplataforma (**Windows, Linux y macOS**) 100% local y offline, inspirada en **Reedsy Studio**, diseñada para escribir, planificar, editar y maquetar libros de principio a fin.
+**MiLibro Studio** es una aplicación de escritorio multiplataforma (**Windows, Linux y macOS**) 100% local y offline, diseñada para escribir, planificar, editar y maquetar libros de principio a fin.
 
 ---
 
